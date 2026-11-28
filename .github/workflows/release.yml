@@ -1,108 +1,77 @@
 name: Release
 
-# Run by hand: Actions > Release > Run workflow, and type the version (e.g. v1.2.0).
-# Before running, add a "### <date> - vX.Y.Z: title" entry for that version at the top of CHANGELOG.md:
-# the release notes ("what's new") are taken from it, and the run stops with a clear message if it is missing.
-# "dry run" builds the bundle and notes and attaches them to the run, without tagging or publishing anything.
+# The one way a release is made: run this workflow from the Actions tab with a version (e.g. v1.2.3).
+# It builds the .exe with build.bat (the same script people use locally), then publishes
+# LLM-Training-Studio-<version>-windows-x64.zip holding the program, README.md and app_image.jpg.
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to release (e.g. v1.2.0)'
+        description: 'Version to release (e.g. v1.2.3)'
         required: true
-      dry_run:
-        description: 'Dry run: build the bundle and notes, but do not tag or publish'
-        type: boolean
-        default: false
+      notes:
+        description: 'Release notes (optional; when empty, the README section "### <version>" is used if there is one)'
+        required: false
+
+permissions:
+  contents: write
+
+env:
+  APP_TITLE: "LLM Training Studio"
+  ZIP_BASE: "LLM-Training-Studio"
+  APP_FILES: 'dist\LLM-Training-Studio.exe'
 
 jobs:
   release:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      VER: ${{ inputs.version }}
-
+    runs-on: windows-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4.2.2
+        uses: actions/checkout@v4
 
-      - name: Check the version and the changelog entry
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Build with build.bat
+        shell: cmd
+        run: call build.bat ${{ inputs.version }}
+
+      - name: Package the release zip
+        shell: pwsh
         run: |
-          if ! [[ "$VER" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Version must look like v1.2.0 (got '$VER')"; exit 1
-          fi
-          if git ls-remote --exit-code --tags origin "refs/tags/$VER" >/dev/null 2>&1; then
-            echo "::error::Tag $VER already exists. Pick a new version."; exit 1
-          fi
-          # Entry for this version = the "### ... vX.Y.Z ..." heading in CHANGELOG.md up to the next "### " heading
-          awk -v ver="$VER" '
-            /^### / {
-              if (on) exit
-              i = index($0, " " ver)                       # the version, as a whole word after a space
-              if (i > 0) {
-                c = substr($0, i + length(ver) + 1, 1)     # next character must end the version (v1.2.0 is not v1.2.01)
-                if (c == "" || c == ":" || c == " ") { on = 1; next }
-              }
+          $zip = "$env:ZIP_BASE-${{ inputs.version }}-windows-x64.zip"
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item -Path $env:APP_FILES -Destination release -Recurse
+          Copy-Item -Path README.md, app_image.jpg -Destination release
+          Compress-Archive -Path release\* -DestinationPath $zip
+          "ZIP=$zip" >> $env:GITHUB_ENV
+
+      - name: Write the release notes
+        shell: pwsh
+        env:
+          NOTES: ${{ inputs.notes }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          $notes = "$env:NOTES".Trim()
+          if (-not $notes) {
+            $on = $false; $lines = @()
+            foreach ($l in Get-Content README.md) {
+              if ($on -and $l -match '^#{1,3} ') { break }
+              if ($l.Trim() -eq "### $env:VERSION") { $on = $true; continue }
+              if ($on) { $lines += $l }
             }
-            on { print }
-          ' CHANGELOG.md > changes.md
-          if ! grep -q '[^[:space:]]' changes.md; then
-            echo "::error::CHANGELOG.md has no entry for $VER. Add a '### <date> - $VER: title' section first."; exit 1
-          fi
-          echo "Release notes will say:"; cat changes.md
+            $notes = ($lines -join "`n").Trim()
+          }
+          $body = @("## $env:APP_TITLE $env:VERSION", "")
+          if ($notes) { $body += @("### What's new", $notes, "") }
+          $body += @("### Download", "``$env:ZIP`` holds the program, ``README.md`` and ``app_image.jpg``. Extract it and run the program; nothing to install.", "", "### Requirements", "- Windows 10/11 x64")
+          $body -join "`n" | Set-Content -Encoding utf8 release-notes.md
 
-      - name: Build the bundle
-        run: |
-          ZIP="LLM-Training-Studio-${VER}.zip"
-          # Everything in the repo except the GitHub plumbing, inside one folder so it unzips tidily
-          git archive --format=zip --prefix=LLM-Training-Studio/ -o "$ZIP" HEAD -- . ':(exclude).github' ':(exclude).gitignore'
-          echo "ZIP_NAME=$ZIP" >> "$GITHUB_ENV"
-          unzip -l "$ZIP" | tail -n 3
-
-      - name: Build the release notes
-        run: |
-          {
-            echo "### What's new in $VER ($(date -u +%Y-%m-%d))"
-            echo
-            cat changes.md
-            echo
-            echo "---"
-            echo
-            echo "### Install"
-            echo "1. Download **LLM-Training-Studio-${VER}.zip** below (the bundle, not the automatic \"Source code\" files)"
-            echo "2. Extract it anywhere"
-            echo "3. Double-click \`start_web.bat\` (browser) or \`start_app.bat\` (desktop window). The first launch runs \`install.bat\`, which sets everything up."
-            echo
-            echo "### Requirements"
-            echo "- Windows 10/11 (64-bit) and an NVIDIA graphics card (RTX 20-series or newer recommended, 8 GB of video memory or more)"
-            echo "- Roughly 10 GB of free disk space for the install, plus room for the models you train"
-            echo
-            echo "### Guides"
-            echo "[Writing good training data](https://github.com/NeHeGL/LLM-Training-Studio/blob/${VER}/docs/writing-good-training-data.md) |"
-            echo "[Choosing a model and settings](https://github.com/NeHeGL/LLM-Training-Studio/blob/${VER}/docs/choosing-a-model-and-settings.md) |"
-            echo "[Using your model in Ollama and LM Studio](https://github.com/NeHeGL/LLM-Training-Studio/blob/${VER}/docs/using-your-model.md) |"
-            echo "[Troubleshooting](https://github.com/NeHeGL/LLM-Training-Studio/blob/${VER}/docs/troubleshooting.md)"
-            echo
-            echo "Full history: [CHANGELOG.md](https://github.com/NeHeGL/LLM-Training-Studio/blob/${VER}/CHANGELOG.md)"
-          } > release-notes.md
-
-      - name: Dry run - attach the bundle and notes to this run
-        if: ${{ inputs.dry_run }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: dry-run-${{ inputs.version }}
-          path: |
-            ${{ env.ZIP_NAME }}
-            release-notes.md
-
-      - name: Create the tag and the GitHub Release
-        if: ${{ !inputs.dry_run }}
-        uses: softprops/action-gh-release@v2.3.2
+      - name: Publish the GitHub release
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.version }}
           target_commitish: ${{ github.sha }}
-          name: "LLM Training Studio ${{ inputs.version }}"
+          name: ${{ env.APP_TITLE }} ${{ inputs.version }}
           body_path: release-notes.md
-          files: ${{ env.ZIP_NAME }}
+          files: ${{ env.ZIP }}
