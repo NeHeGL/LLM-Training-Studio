@@ -31,13 +31,16 @@ def say(msg: str = "") -> None:
 
 
 def app_dir() -> Path:
-    if (EXE_DIR / "train" / "server.py").exists():  # the exe sits inside an existing copy of the app (a development checkout)
-        return EXE_DIR
+    for d in (EXE_DIR, EXE_DIR.parent):  # the exe sits inside (or in dist\ of) an existing copy of the app: a development checkout
+        if (d / "train" / "server.py").exists():
+            return d
     return EXE_DIR / "LLM Training Studio"
 
 
 def unpack(app: Path) -> str:
     """Write the app's files into `app` when they are not already this version. Models, data and .venv are never touched."""
+    if (app / ".git").exists():  # a development checkout: run it as it is, never overwrite its files
+        return "dev"
     z = BUNDLE / "payload.zip"
     if not z.exists():
         return "dev"
