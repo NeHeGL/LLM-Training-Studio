@@ -606,3 +606,9 @@ Full history: **[CHANGELOG.md](CHANGELOG.md)**
 > This is a passion project - I love learning new things, and this was built to scratch that itch.
 > It will contain bugs and it may not be the best way to do everything. I made it to learn from and shared
 > it so others can too - and hopefully make it better. Issues and pull requests are welcome.
+
+## License
+
+Licensed under the **GNU General Public License v3.0** (GPL-3.0). Free to use and change; if you share a modified version, you must share its source under the same license. See [LICENSE](LICENSE).
+
+© 2026 Jeff Molofee
