@@ -34,13 +34,13 @@ Write down questions and answers about anything: your game world, your products,
 
 ## Download (Windows)
 
-Download `LLM-Training-Studio-vX.Y.Z-windows-x64.zip` from the latest [Release](../../releases). It holds `LLM-Training-Studio.exe`, this README and `app_image.jpg`. Put the .exe in the folder (or on the drive) where you want the app, its models and downloads to live, and run it: it creates an `LLM Training Studio` folder beside itself, sets up Python (no separate Python install needed), runs `install.bat` the first time (PyTorch for your GPU, the packages and the llama.cpp tools, several GB), then starts the app. Later runs start the app straight away.
+Download `LLM-Training-Studio-vX.Y.Z-windows-x64.zip` from the latest [Release](../../releases). It holds `LLM-Training-Studio.exe`, this README, `LICENSE` and `app_image.jpg`. Put the .exe in the folder (or on the drive) where you want the app, its models and downloads to live, and run it: it creates an `LLM Training Studio` folder beside itself, sets up Python (no separate Python install needed), runs `install.bat` the first time (PyTorch for your GPU, the packages and the llama.cpp tools, several GB), then starts the app. Later runs start the app straight away.
 
 ## Building from source
 
 Run **`build.bat`** (double-click it, or run it from a command prompt in this folder). It needs git and [uv](https://docs.astral.sh/uv/), and builds `dist\LLM-Training-Studio.exe`.
 
-Releases are made the same way: the GitHub **Release** workflow (`.github/workflows/release.yml`, run from the Actions tab with a version such as `v1.2.3`) runs `build.bat`, then publishes `LLM-Training-Studio-vX.Y.Z-windows-x64.zip` holding the program, `README.md` and `app_image.jpg`.
+Releases are made the same way: the GitHub **Release** workflow (`.github/workflows/release.yml`, run from the Actions tab with a version such as `v1.2.3`) runs `build.bat`, then publishes `LLM-Training-Studio-vX.Y.Z-windows-x64.zip` holding the program, `README.md`, `LICENSE` and `app_image.jpg`.
 
 ## Quick Start
 
