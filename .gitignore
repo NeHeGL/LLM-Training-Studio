@@ -52,6 +52,8 @@ training_data/
 # Do not commit these; users run the install script to get them.
 tools/llama/
 tools/llama-cuda/
+# Visual C++ runtime DLLs: added to the release payload by build_standalone.py, never committed
+tools/vcrt/
 
 # Personal scripts — not part of the public project
 tools/backup.ps1

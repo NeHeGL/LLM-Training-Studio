@@ -103,6 +103,25 @@ def setup(app: Path) -> None:
         raise SystemExit(f"\n[ERROR] The install step failed (code {rc}). See the messages above; running this program again picks up where it left off.")
 
 
+def copy_vc_runtime(app: Path) -> None:
+    """llama.cpp's tools need the Visual C++ runtime. The payload carries Microsoft's redistributable DLLs in tools\\vcrt:
+    keep a copy next to the tools (they load DLLs from their own folder first), so nothing has to be installed. Covers tools
+    installed by an older version too; only missing or different files are copied."""
+    vcrt = app / "tools" / "vcrt"
+    if not vcrt.is_dir():
+        return
+    for tools in (app / "tools" / "llama", app / "tools" / "llama-cuda"):
+        if not tools.is_dir():
+            continue
+        for src in vcrt.glob("*.dll"):
+            dst = tools / src.name
+            try:
+                if not dst.exists() or dst.stat().st_size != src.stat().st_size:
+                    shutil.copy2(src, dst)
+            except OSError:
+                pass  # in use by a running tool: that copy is already loaded
+
+
 def main() -> int:
     args = set(sys.argv[1:])
     say("=" * 60)
@@ -116,6 +135,7 @@ def main() -> int:
         return 0
     if not env_ready(app):
         setup(app)
+    copy_vc_runtime(app)
     if "--install-only" in args:
         say("\nInstall finished. Start the app by running this program again.")
         return 0

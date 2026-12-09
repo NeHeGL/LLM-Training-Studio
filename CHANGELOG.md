@@ -1,5 +1,9 @@
 # Changelog
 
+### 2026-12-08 — v1.3.2: llama.cpp tools work without the VC++ Redistributable
+
+- **The llama.cpp tools (GGUF export, quality calibration, chat tester) now run on PCs that never installed the Visual C++ Redistributable.** They need Microsoft's C++ runtime, which nothing provided before: on such PCs GGUF export failed and the GPU build was silently thrown away for the slower CPU build. The download now carries the runtime DLLs and the app keeps a copy next to the tools, including tools installed by an older version. A source checkout installs the VC++ Redistributable instead when Windows does not have it.
+
 ### 2026-11-04 — v1.2.3: README install example updated for CUDA 13
 
 - **README**: the manual PyTorch install example now uses the `cu130` build (drivers on CUDA 13.0 or newer), with a note to use `cu128` for CUDA 12.8-12.9 drivers and `cu126` for older drivers and GTX 10xx/Titan V cards. No code changes.

@@ -43,7 +43,41 @@ function Save-And-Extract($asset, $dest) {
     }
     $z.Dispose()
     Remove-Item $zip -Force
+    Copy-VcRuntime $dest
     return $n
+}
+
+# llama.cpp's Windows builds need the Visual C++ runtime. The release .exe carries Microsoft's redistributable
+# DLLs in tools\vcrt (app-local deployment): copy them next to the tools, which load DLLs from their own folder
+# first, so nothing has to be installed. A source checkout has no tools\vcrt: there, install the VC++
+# Redistributable silently when Windows does not have it yet (one administrator prompt).
+function Copy-VcRuntime($dir) {
+    if (-not (Test-Path $dir)) { return }
+    $vcrt = Join-Path $PSScriptRoot "vcrt"
+    if (Test-Path $vcrt) {
+        foreach ($f in Get-ChildItem $vcrt -Filter *.dll) {
+            $t = Join-Path $dir $f.Name
+            if (-not (Test-Path $t) -or (Get-Item $t).Length -ne $f.Length) {
+                try { Copy-Item $f.FullName $t -Force -ErrorAction Stop } catch { }  # in use: already loaded
+            }
+        }
+        return
+    }
+    if (Test-Path "$env:SystemRoot\System32\msvcp140.dll") { return }
+    if ($script:vcRedistTried) { return }
+    $script:vcRedistTried = $true
+    try {
+        Write-Host "  Installing the Microsoft Visual C++ runtime (needed by the llama.cpp tools)..."
+        $exe = Join-Path $env:TEMP "vc_redist.x64.exe"
+        Invoke-WebRequest 'https://aka.ms/vs/17/release/vc_redist.x64.exe' -OutFile $exe
+        $p = Start-Process $exe -ArgumentList '/install', '/quiet', '/norestart' -Verb RunAs -Wait -PassThru
+        Remove-Item $exe -Force -ErrorAction SilentlyContinue
+        if ($p.ExitCode -notin 0, 1638, 3010) { throw "the installer exited with code $($p.ExitCode)" }
+        Write-Host "  [OK] Visual C++ runtime installed"
+    } catch {
+        Write-Host "  [WARN] Could not install the Visual C++ runtime: $_"
+        Write-Host "         Install it from https://aka.ms/vs/17/release/vc_redist.x64.exe"
+    }
 }
 
 # ── 1. CPU build (required) ─────────────────────────────────────────────────────────
@@ -119,6 +153,10 @@ function Install-CudaBuild {
     }
 }
 Install-CudaBuild
+
+# Tools installed by an older version have no runtime DLLs next to them yet.
+Copy-VcRuntime $LlamaDir
+Copy-VcRuntime $CudaDir
 
 if (-not $cpuOk) { exit 1 }
 exit 0
