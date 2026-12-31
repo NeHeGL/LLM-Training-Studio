@@ -39,10 +39,26 @@ def vc_runtime_dlls() -> list[Path]:
     return sorted(redist.glob("Microsoft.VC*.CRT/*.dll")) + sorted(redist.glob("Microsoft.VC*.OpenMP/vcomp140.dll"))
 
 
+def project_files() -> list[str]:
+    """The files that make up the program: Git's list in a clone, the same folders in a downloaded ZIP."""
+    try:
+        git = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True)
+        if git.returncode == 0 and (ROOT / ".git").exists():
+            return git.stdout.split("\0")
+    except FileNotFoundError:   # no Git installed
+        pass
+    found = []
+    for pattern in ("*.md", "*.py", "*.bat", "*.sh", "*.txt", "*.json", "*.png", "*.jpg", "*.ico", "LICENSE",
+                    "chat_test/*", "desktop-view/*", "docs/*", "tools/*", "train/*", "models/TestAI/config.json",
+                    "models/TestAI/knowledge/**/*"):
+        found += [p.relative_to(ROOT).as_posix() for p in ROOT.glob(pattern) if p.is_file() and p.suffix != ".pyc"]
+    return sorted(set(found))
+
+
 def payload(version: str) -> Path:
     BUILD.mkdir(exist_ok=True)
     out = BUILD / "payload.zip"
-    files = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\0")
+    files = project_files()
     files = [f for f in files if f and not f.startswith(SKIP_PREFIXES) and (ROOT / f).is_file()]
     vcrt = vc_runtime_dlls() if os.name == "nt" else []
     if os.name == "nt" and len(vcrt) < 5:

@@ -5,7 +5,7 @@
 ## Setup (from the source code)
 
 Run `setup.bat` (Windows) or `sh setup.sh` (Linux). It prepares everything the first time, then lets you **start the app**, **start the web page** or **build an .exe**.
-Training needs an NVIDIA card to run at a usable speed. On Windows the build needs git and [uv](https://docs.astral.sh/uv/).
+Training needs an NVIDIA card to run at a usable speed. On Windows the build needs [uv](https://docs.astral.sh/uv/).
 
 ## Download (Windows)
 
