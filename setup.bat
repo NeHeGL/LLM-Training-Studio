@@ -1,27 +1,79 @@
 @echo off
-rem Setup for Windows: double-click for the menu, or give an action: setup.bat build
+rem LLM Training Studio: setup for Windows. Double-click for the menu, or name what you want: setup.bat app | web | install | build | shortcuts
+rem It prepares what is needed the first time. The GitHub release is built with: setup.bat build
+setlocal
 cd /d "%~dp0"
-set "CHECK=import sys,tkinter,venv; sys.exit(sys.version_info<(3,9))"
-set "PY=python"
-set "PYW=pythonw"
-python -c "%CHECK%" >nul 2>&1 && goto :go
-set "PY=py -3"
-set "PYW=pyw -3"
-py -3 -c "%CHECK%" >nul 2>&1 && goto :go
-set "PY="%LOCALAPPDATA%\Programs\Python\Python312\python.exe""
-set "PYW="%LOCALAPPDATA%\Programs\Python\Python312\pythonw.exe""
-%PY% -c "%CHECK%" >nul 2>&1 && goto :go
-echo Python 3.12 was not found. It is needed once, to set everything up.
-choice /m "Install Python 3.12 now with winget"
-if errorlevel 2 exit /b 1
-winget install -e --id Python.Python.3.12 --accept-package-agreements --accept-source-agreements
-%PY% -c "%CHECK%" >nul 2>&1 && goto :go
-echo Python could not be installed. Get it from https://www.python.org/downloads/ and run this again.
-pause
-exit /b 1
+set "DO=%~1"
+if defined DO goto :go
+echo.
+echo   LLM Training Studio
+echo.
+echo     1. Start app
+echo     2. Start web
+echo     3. Install or repair
+echo     4. Build .exe
+echo     5. Add to Start menu and desktop
+echo.
+choice /c 12345Q /n /m "  Pick a number, or Q to quit: "
+if errorlevel 6 exit /b 0
+if errorlevel 5 set "DO=shortcuts" & goto :go
+if errorlevel 4 set "DO=build" & goto :go
+if errorlevel 3 set "DO=install" & goto :go
+if errorlevel 2 set "DO=web" & goto :go
+if errorlevel 1 set "DO=app" & goto :go
 :go
-if "%~1"=="" (
-    start "" %PYW% setup_app.py
-    exit /b 0
+set "DO=%DO:-=_%"
+if /i "%DO%"=="app" goto :do_app
+if /i "%DO%"=="web" goto :do_web
+if /i "%DO%"=="install" goto :do_install
+if /i "%DO%"=="build" goto :do_build
+if /i "%DO%"=="shortcuts" goto :do_shortcuts
+echo Use: setup.bat app | web | install | build | shortcuts
+exit /b 2
+
+:do_app
+call "start_app.bat"
+exit /b %errorlevel%
+
+:do_web
+call "start_web.bat"
+exit /b %errorlevel%
+
+:do_install
+call install.bat
+exit /b %errorlevel%
+
+:do_build
+call :build %2
+set RC=%errorlevel%
+exit /b %RC%
+
+:do_shortcuts
+goto :shortcuts
+
+:shortcuts
+if not exist "dist\LLM-Training-Studio.exe" call :build
+if not exist "dist\LLM-Training-Studio.exe" exit /b 1
+set "TARGET=%~dp0dist\LLM-Training-Studio.exe"
+set "ARGS="
+powershell -NoProfile -Command "$w = New-Object -ComObject WScript.Shell; $to = if ($env:SETUP_SHORTCUT_DIR) { $env:SETUP_SHORTCUT_DIR } else { $null }; foreach ($p in 'Programs','Desktop') { $f = if ($to) { $to } else { [Environment]::GetFolderPath($p) }; $l = $w.CreateShortcut((Join-Path $f 'LLM Training Studio.lnk')); $l.TargetPath = $env:TARGET; $l.Arguments = $env:ARGS; $l.WorkingDirectory = (Get-Location).Path; $l.IconLocation = (Join-Path (Get-Location).Path 'icon.ico'); $l.Save() }; 'Shortcuts added: Start menu and desktop'"
+if not defined CI pause
+exit /b 0
+
+rem ---- build the program ----
+:build
+cd /d "%~dp0"
+rem -- uv: if it is missing, offer to install it with winget --
+where uv >nul 2>&1
+if errorlevel 1 if not defined CI (
+    echo uv was not found - see https://docs.astral.sh/uv/
+    choice /m "Install uv now with winget"
+    if not errorlevel 2 winget install -e --id astral-sh.uv --accept-package-agreements --accept-source-agreements
+    set "PATH=%LOCALAPPDATA%\Microsoft\WinGet\Links;%PATH%"
 )
-%PY% setup_app.py %*
+
+uv run --no-project --python 3.12 build_standalone.py %1
+set "RC=%errorlevel%"
+if not defined CI pause
+exit /b %RC%
+exit /b %errorlevel%
