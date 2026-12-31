@@ -1,10 +1,10 @@
 # LLM Training Studio
 
-**Runs on Windows and Linux** (needs an NVIDIA card). The release download is for Windows; on Linux, run from the source (tried on Ubuntu).
+**Runs on Windows and Linux.** Ready-made downloads for each are on the [Releases page](https://github.com/NeHeGL/LLM-Training-Studio/releases/latest). They need an NVIDIA graphics card.
 
 ## Setup (from the source code)
 
-To build the Linux version, download the source code first: **Code**, then **Download ZIP** (or `git clone`). The release download is only the Windows program.
+You only need this if you'd rather build it yourself: download the source code (**Code**, then **Download ZIP**, or `git clone`).
 
 Run `setup.bat` (Windows) or `sh setup.sh` (Linux). It prepares everything the first time, then lets you **start the app**, **start the web page** or **build an .exe**.
 Training needs an NVIDIA card to run at a usable speed. On Windows the build needs [uv](https://docs.astral.sh/uv/).
@@ -563,7 +563,7 @@ pip install -r requirements.txt
 
 ### v2.0.0
 
-- **Added:** Linux support (tried on Ubuntu). The download is for Windows.
+- **Added:** Linux support (tried on Ubuntu).
 - **Changed:** an export gives you the format you asked for, or fails and keeps your training; it never substitutes another.
 - **Changed:** on an NVIDIA PC nothing drops to the CPU unless you tick **Allow the CPU**; missing GPU tools are installed.
 - **Added:** a tested llama.cpp version, with **Update** and **Restore tested version**.
