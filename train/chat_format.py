@@ -60,7 +60,7 @@ def tokenize_masked(tokenizer, messages, max_len):
 
 
 def _jinja_str(s):
-    return "'" + s.replace("\\", "\\\\").replace("'", "\'").replace("\n", "\n") + "'"
+    return "'" + s.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n") + "'"
 
 
 def wrap_native(template, system_prompt):

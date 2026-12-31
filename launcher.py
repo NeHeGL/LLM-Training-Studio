@@ -2,7 +2,7 @@
 
 The .exe carries the app's own files (payload.zip) and the `uv` tool (uv.exe), so nothing has to be installed first, not even Python:
 uv provides Python and creates the app's .venv, then the app's own install.bat picks the right PyTorch build for your GPU and downloads
-the llama.cpp tools. It is built by build_standalone.py (run build.bat). Put the .exe in the folder (or on the drive) where you want the
+the llama.cpp tools. It is built by build_standalone.py (run build_windows.bat). Put the .exe in the folder (or on the drive) where you want the
 app, its models and downloads to live: it creates an "LLM Training Studio" folder beside itself.
 
   "LLM-Training-Studio.exe"                set up whatever is missing, then start the app
@@ -65,7 +65,7 @@ def unpack(app: Path) -> str:
 
 
 def uv_exe() -> str:
-    bundled = BUNDLE / "uv.exe"
+    bundled = BUNDLE / ("uv.exe" if os.name == "nt" else "uv")
     if bundled.exists():
         return str(bundled)
     found = shutil.which("uv")
@@ -75,7 +75,7 @@ def uv_exe() -> str:
 
 
 def venv_python(app: Path) -> Path:
-    return app / ".venv" / "Scripts" / "python.exe"
+    return app / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
 def env_ready(app: Path) -> bool:
@@ -97,8 +97,9 @@ def setup(app: Path) -> None:
             raise SystemExit(f"\n[ERROR] Creating the Python environment failed (code {rc}). Check your internet connection and try again.")
     say("  [2/2] PyTorch, the Python packages and the llama.cpp tools (several GB, one time) ...")
     # install.bat looks for `python` on the PATH: put the new .venv first so it finds it even when Python is not installed.
-    env = dict(os.environ, LLM_AUTO_INSTALL="1", PATH=str(venv / "Scripts") + os.pathsep + os.environ.get("PATH", ""))
-    rc = subprocess.run(["cmd", "/c", str(app / "install.bat")], cwd=app, env=env).returncode
+    env = dict(os.environ, LLM_AUTO_INSTALL="1", PATH=str(venv / ("Scripts" if os.name == "nt" else "bin")) + os.pathsep + os.environ.get("PATH", ""))
+    install = ["cmd", "/c", str(app / "install.bat")] if os.name == "nt" else ["bash", str(app / "install.sh")]
+    rc = subprocess.run(install, cwd=app, env=env).returncode
     if rc != 0:
         raise SystemExit(f"\n[ERROR] The install step failed (code {rc}). See the messages above; running this program again picks up where it left off.")
 
@@ -140,7 +141,8 @@ def main() -> int:
         say("\nInstall finished. Start the app by running this program again.")
         return 0
     say("Starting LLM Training Studio ...")
-    return subprocess.run(["cmd", "/c", str(app / "start_app.bat")], cwd=app).returncode
+    start = ["cmd", "/c", str(app / "start_app.bat")] if os.name == "nt" else ["bash", str(app / "start_app.sh")]
+    return subprocess.run(start, cwd=app).returncode
 
 
 if __name__ == "__main__":

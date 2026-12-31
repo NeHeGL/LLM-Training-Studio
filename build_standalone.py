@@ -1,6 +1,6 @@
 """Build dist/LLM-Training-Studio.exe. It never makes a zip: the GitHub "Release" workflow zips the .exe with README.md and app_image.jpg.
 
-  python build_standalone.py [version]        (or double-click build.bat)
+  python build_standalone.py [version]        (or double-click build_windows.bat)
 
 The .exe is launcher.py packed with PyInstaller. Inside it: the app's own files (payload.zip: every file tracked by git, minus the
 GitHub workflow folder) and the `uv` tool, which provides Python on first run. It holds no models, datasets or Python packages: those
@@ -44,8 +44,8 @@ def payload(version: str) -> Path:
     out = BUILD / "payload.zip"
     files = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\0")
     files = [f for f in files if f and not f.startswith(SKIP_PREFIXES) and (ROOT / f).is_file()]
-    vcrt = vc_runtime_dlls()
-    if len(vcrt) < 5:
+    vcrt = vc_runtime_dlls() if os.name == "nt" else []
+    if os.name == "nt" and len(vcrt) < 5:
         raise SystemExit("The Visual C++ runtime DLLs were not found. Install Visual Studio 2022 or its Build Tools with the "
                          "\"Desktop development with C++\" workload, then build again.")
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
@@ -70,11 +70,11 @@ def main() -> int:
         uv, "tool", "run", "--python", "3.12", "pyinstaller", "--noconfirm", "--clean", "--onefile", "--console", "--name", NAME,
         "--distpath", str(DIST), "--workpath", str(BUILD / "pyinstaller"), "--specpath", str(BUILD),
         "--icon", str(ROOT / "icon.ico"),
-        "--add-data", f"{pay};.", "--add-binary", f"{uv};.", str(ROOT / "launcher.py"),
+        "--add-data", f"{pay}{os.pathsep}.", "--add-binary", f"{uv}{os.pathsep}.", str(ROOT / "launcher.py"),
     ]
     if subprocess.run(cmd, cwd=ROOT).returncode != 0:
         return 1
-    exe = DIST / f"{NAME}.exe"
+    exe = DIST / (f"{NAME}.exe" if os.name == "nt" else NAME)
     print(f"\nBuilt {exe} ({exe.stat().st_size / 1e6:.1f} MB).")
     return 0
 

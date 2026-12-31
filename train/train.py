@@ -46,6 +46,12 @@ import os
 import sys
 import shutil
 
+# -- Linux without a C compiler --------------------------------------------------
+# transformers fetches GPU kernels that are compiled on this machine; without cc/gcc that
+# stops training, so use PyTorch's own. Must happen before transformers is imported.
+if sys.platform != "win32" and not (shutil.which("cc") or shutil.which("gcc")):
+    os.environ.setdefault("USE_HUB_KERNELS", "NO")
+
 # ── UTF-8 everywhere on Windows (must happen before any TRL/HF imports) ──────
 # Re-launch with PYTHONUTF8=1 + -X utf8 if not already in UTF-8 mode.
 # Both env var and flag are set for maximum compatibility across Python versions.
@@ -809,6 +815,11 @@ def main():
     from datasets import load_dataset
     from peft import LoraConfig, get_peft_model, TaskType
     from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig, logging as hf_logging
+    # TRL's own Triton loss kernels are compiled here too: same Linux-without-a-compiler case as at the top.
+    # It reads this once when imported, so it has to be answered before the import.
+    if sys.platform != "win32" and not (shutil.which("cc") or shutil.which("gcc")):
+        import transformers.utils
+        transformers.utils.is_triton_available = lambda *a, **k: False
     from trl import SFTTrainer, SFTConfig
 
     # Suppress HuggingFace info/warning messages globally
