@@ -8,7 +8,7 @@ if command -v apt-get >/dev/null 2>&1; then
     need=""
     "${PYTHON:-python3}" -c "import ensurepip" 2>/dev/null || need="$need python3-venv"
     command -v gcc >/dev/null 2>&1 || need="$need gcc"
-    for p in libxcb-cursor0; do
+    for p in libxcb-cursor0 libgomp1; do
         dpkg -s "$p" >/dev/null 2>&1 || need="$need $p"
     done
     if [ -n "$need" ]; then

@@ -2270,6 +2270,75 @@ def create_app():
             import traceback; traceback.print_exc()
             return jsonify({"error": str(e)}), 500
 
+    llama_busy = threading.Lock()
+
+    @app.route("/llama", methods=["GET"])
+    def llama_versions():
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        import llama_tools
+        try:
+            newest = llama_tools.latest()
+        except Exception:
+            newest = ""   # offline: the rest is still worth showing
+        return jsonify({"installed": llama_tools.installed(), "tested": llama_tools.tested(), "latest": newest,
+                        "gpu_missing": llama_tools.gpu_missing(), "cpu_allowed": llama_tools.CPU_OK.exists()})
+
+    @app.route("/llama/cpu", methods=["POST"])
+    def llama_cpu():
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        import llama_tools
+        llama_tools.allow_cpu(bool((request.get_json(silent=True) or {}).get("allow")))
+        return jsonify({"cpu_allowed": llama_tools.CPU_OK.exists()})
+
+    # The versions in place before the last upgrade, so an upgrade that breaks something can be undone.
+    previous = os.path.join(ROOT, "tools", "previous_packages.txt")
+    unfinished = previous + ".unfinished"    # an upgrade that did not finish: keep the good list, not the half-upgraded one
+
+    def save_packages():
+        if os.path.exists(previous) and os.path.exists(unfinished):
+            return
+        r = subprocess.run([sys.executable, "-m", "pip", "freeze"], capture_output=True, text=True, timeout=120, check=True)
+        with open(previous, "w", encoding="utf-8") as f:
+            f.write(r.stdout)
+
+    @app.route("/packages/previous", methods=["GET"])
+    def packages_previous():
+        return jsonify({"exists": os.path.exists(previous)})
+
+    @app.route("/packages/restore", methods=["POST"])
+    def packages_restore():
+        import re as _re
+        if not os.path.exists(previous):
+            return jsonify({"error": "There is nothing to go back to"}), 404
+        with open(previous, encoding="utf-8") as f:
+            wanted = f.read()
+        cmd = [sys.executable, "-m", "pip", "install", "--no-deps", "-r", previous]   # exactly the list, nothing re-decided
+        for tag in sorted(set(_re.findall(r"\+(cu\d+)", wanted))):    # PyTorch's GPU builds come from its own index
+            cmd += ["--extra-index-url", f"https://download.pytorch.org/whl/{tag}"]
+        r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", cwd=ROOT, timeout=3600)
+        if r.returncode:
+            return jsonify({"error": "\n".join((r.stdout + r.stderr).strip().splitlines()[-4:])}), 500
+        if os.path.exists(unfinished):
+            os.remove(unfinished)
+        return jsonify({"message": "The previous packages are back. Restart the server to use them."})
+
+    @app.route("/llama/install", methods=["POST"])
+    def llama_install():
+        which = (request.get_json(silent=True) or {}).get("which")
+        if which not in ("tested", "latest"):
+            return jsonify({"error": "Unknown version"}), 400
+        if not llama_busy.acquire(blocking=False):
+            return jsonify({"error": "llama.cpp is already being installed"}), 409
+        try:
+            r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "llama_tools.py"), which], cwd=ROOT,
+                               capture_output=True, text=True, errors="replace", timeout=3600)
+        finally:
+            llama_busy.release()
+        lines = (r.stdout + r.stderr).strip().splitlines()
+        if r.returncode:
+            return jsonify({"error": "\n".join(lines[-4:]) or "It did not work"}), 500
+        return jsonify({"message": lines[-1] if lines else "Done"})
+
     @app.route("/update/stream", methods=["GET"])
     def stream_update():
         """SSE endpoint — streams pip upgrade output live to the browser.
@@ -2310,6 +2379,15 @@ def create_app():
 
             yield f"data: {_json.dumps({'type': 'start', 'packages': pkg_list})}\n\n"
 
+            try:
+                save_packages()
+                open(unfinished, "w").close()
+            except Exception as exc:   # without a way back, nothing is changed
+                yield f"data: {_json.dumps({'type': 'error', 'text': f'Could not record the current versions, so nothing was upgraded: {exc}'})}\n\n"
+                yield f"data: {_json.dumps({'type': 'done'})}\n\n"
+                return
+            failed = []
+
             env = os.environ.copy()
             env["PYTHONUTF8"] = "1"
             env["PYTHONIOENCODING"] = "utf-8"
@@ -2339,6 +2417,7 @@ def create_app():
                             yield f"data: {_json.dumps({'type': 'line', 'text': text})}\n\n"
                     proc.wait()
                     if proc.returncode != 0:
+                        failed.append(label)
                         yield f"data: {_json.dumps({'type': 'warn', 'text': f'[{label}] exited with code {proc.returncode}'})}\n\n"
                     else:
                         yield f"data: {_json.dumps({'type': 'ok', 'text': f'[{label}] done'})}\n\n"
@@ -2384,6 +2463,8 @@ def create_app():
                 cmd = [sys.executable, "-m", "pip", "install", "--upgrade"] + other_pkgs
                 yield from run_pip(cmd, "packages")
 
+            if not failed and os.path.exists(unfinished):
+                os.remove(unfinished)
             yield f"data: {_json.dumps({'type': 'done'})}\n\n"
 
         return Response(

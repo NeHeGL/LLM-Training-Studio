@@ -38,7 +38,7 @@ Download `LLM-Training-Studio-vX.Y.Z-windows-x64.zip` from the latest [Release](
 
 ## Linux
 
-Both Windows and Linux build files are included, but only Windows has been tested thoroughly. On Linux (tried on Ubuntu) installing and opening the studio work. The release download is for Windows.
+Both Windows and Linux build files are included, but only Windows has been tested thoroughly. On Linux (tried on Ubuntu) installing, training and exporting work (tried with a small model). The release download is for Windows.
 
 Clone the repository, then:
 
@@ -350,6 +350,10 @@ The Studio includes a built-in **Package Manager** tab that:
 - Streams pip output live in the browser
 - Handles PyTorch separately (requires a CUDA-specific index URL)
 - After updates, triggers a server restart so new package versions are loaded
+- **Restore previous packages** puts back the versions you had before the last upgrade
+- **llama.cpp** (converts and shrinks models): a tested version is installed. **Update** fetches the newest, and **Restore tested version** goes back
+- On an NVIDIA PC nothing drops to the CPU unless you tick **Allow the CPU**: missing GPU tools are installed, and if that fails the export stops and says why
+- An export gives you the format you asked for, or fails and keeps your training; it never substitutes another
 
 ---
 

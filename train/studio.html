@@ -372,7 +372,27 @@
               Upgrade All
             </button>
           </div>
+          <button id="btn-restore-packages" class="btn btn-secondary" style="font-size:0.72rem;padding:5px 10px;width:100%;margin-top:6px;" onclick="restorePackages()" disabled title="Available after an upgrade">
+            Restore previous packages
+          </button>
           <div id="upd-status" style="font-size:0.7rem;color:#6b7fa0;margin-top:6px;display:none;"></div>
+        </div>
+
+        <!-- llama.cpp: converts and shrinks models -->
+        <div class="info-card" style="flex-shrink:0;">
+          <div class="info-title">🦙 llama.cpp</div>
+          <div style="font-size:0.82rem;color:#94a3b8;line-height:1.5;margin-bottom:8px;">
+            Converts and shrinks your models. A tested version is installed; update for newly released model types.
+          </div>
+          <div id="llama-status" style="font-size:0.75rem;color:#94a3b8;margin-bottom:8px;">Press Check to see the versions.</div>
+          <label style="display:flex;gap:6px;align-items:center;font-size:0.72rem;color:#94a3b8;margin-bottom:8px;cursor:pointer;">
+            <input type="checkbox" id="llama-cpu" onchange="allowCpu(this.checked)"> Allow the CPU if the GPU fails (much slower)
+          </label>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-primary" style="font-size:0.72rem;padding:5px 10px;flex:1;" onclick="checkLlama()">Check</button>
+            <button id="llama-update" class="btn btn-secondary" style="font-size:0.72rem;padding:5px 10px;flex:1;" onclick="installLlama('latest')" disabled>Update</button>
+            <button id="llama-restore" class="btn btn-secondary" style="font-size:0.72rem;padding:5px 10px;flex:1;" onclick="installLlama('tested')" disabled>Restore tested version</button>
+          </div>
         </div>
 
         <!-- Package list -->
@@ -2799,7 +2819,72 @@ function _updateTimeEstimate() {
   el.textContent = `Expect ${estimate} for ${modelStr} (${quantStr}, ${epochs} epoch${epochs !== 1 ? 's' : ''}, ${vramStr}).`;
 }
 
+// ── Updates tab — llama.cpp ──────────────────────────
+function _llamaStatus(msg, color) {
+  const el = document.getElementById('llama-status');
+  el.style.color = color || '#94a3b8';
+  el.textContent = msg;
+}
+
+// lit when there is something for it to do, as Upgrade All is
+function _llamaButton(id, usable) {
+  const b = document.getElementById(id);
+  b.disabled = !usable;
+  b.classList.toggle('btn-primary', usable);
+  b.classList.toggle('btn-secondary', !usable);
+}
+
+async function checkLlama() {
+  _llamaStatus('Checking…', '#fbbf24');
+  try {
+    const j = await (await fetch(API + '/llama')).json();
+    _llamaStatus(`Installed: ${j.installed || 'none'}  ·  Tested: ${j.tested}  ·  Newest: ${j.latest || 'unknown (offline?)'}`
+                 + (j.gpu_missing ? '  ·  GPU tools MISSING: Restore reinstalls them' : ''), j.gpu_missing ? '#fbbf24' : '');
+    document.getElementById('llama-cpu').checked = j.cpu_allowed;
+    _llamaButton('llama-update', !!j.latest && j.latest !== j.installed);
+    _llamaButton('llama-restore', j.installed !== j.tested || j.gpu_missing);
+  } catch (e) {
+    _llamaStatus('Could not check: ' + e, '#f87171');
+  }
+}
+
+async function installLlama(which) {
+  _llamaButton('llama-update', false);
+  _llamaButton('llama-restore', false);
+  _llamaStatus('Downloading and installing. This can take several minutes…', '#fbbf24');
+  try {
+    const j = await (await fetch(API + '/llama/install', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                                          body: JSON.stringify({which})})).json();
+    if (j.error) return _llamaStatus('Kept the previous version. ' + j.error, '#f87171');
+    await checkLlama();
+  } catch (e) {
+    _llamaStatus('Failed: ' + e, '#f87171');
+  }
+}
+
+async function allowCpu(allow) {
+  await fetch(API + '/llama/cpu', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({allow})});
+}
+
 // ── Updates tab — package check & upgrade ────────────
+async function showRestorePackages() {
+  const j = await (await fetch(API + '/packages/previous')).json();
+  _llamaButton('btn-restore-packages', j.exists);
+}
+
+async function restorePackages() {
+  _llamaButton('btn-restore-packages', false);
+  _updStatus('Putting the previous versions back. This can take several minutes…', '#fbbf24');
+  try {
+    const j = await (await fetch(API + '/packages/restore', {method: 'POST'})).json();
+    _updStatus(j.error || j.message, j.error ? '#f87171' : '#34d399');
+    if (!j.error && confirm('The previous packages are back. Restart the server now to use them?')) restartServer();
+  } catch (e) {
+    _updStatus('Failed: ' + e, '#f87171');
+  }
+  showRestorePackages();
+}
+
 let _upgradeEvtSource = null;
 
 function _updStatus(msg, color) {
@@ -3141,6 +3226,7 @@ function _hideCenterConsole(id) {
 
 // ── Tab switching ─────────────────────────────────────
 function switchTab(name, el) {
+  if (name === 'updates') showRestorePackages();
   document.querySelectorAll('.ptab').forEach(t => t.classList.remove('active'));
   document.querySelectorAll('.panel-page').forEach(p => p.classList.remove('active'));
   el.classList.add('active');

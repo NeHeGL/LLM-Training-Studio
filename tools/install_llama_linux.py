@@ -18,9 +18,11 @@ ARCH = "arm64" if platform.machine() in ("aarch64", "arm64") else "x64"
 
 
 def releases() -> list[dict]:
-    req = urllib.request.Request("https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=15", headers={"User-Agent": "installer"})
+    """One version: the tested one (llama_version.txt), or the one llama_tools.py asks for when the user updates."""
+    tag = os.environ.get("LLAMA_TAG") or (TOOLS / "llama_version.txt").read_text(encoding="utf-8").strip()
+    req = urllib.request.Request(f"https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/{tag}", headers={"User-Agent": "installer"})
     with urllib.request.urlopen(req, timeout=60) as r:
-        return json.load(r)
+        return [json.load(r)]
 
 
 def unpack(url: str, into: Path) -> None:
@@ -80,6 +82,7 @@ def add_libgomp(dest: Path) -> None:
 def cpu(rels: list[dict]) -> None:
     dest = TOOLS / "llama"
     if (dest / "llama-quantize").exists():
+        add_libgomp(dest)
         print("  [OK] llama.cpp CPU tools already installed")
         return
     want = re.compile(rf"^llama-b\d+-bin-ubuntu-{ARCH}\.tar\.gz$")
@@ -99,6 +102,7 @@ def cuda(rels: list[dict], driver: tuple[int, ...]) -> None:
     if os.environ.get("LLM_SKIP_CUDA_LLAMA") or driver < (12, 8):
         return
     if (dest / "llama-server").exists():
+        add_libgomp(dest)
         print("  [OK] llama.cpp CUDA tools already installed")
         return
     want = re.compile(rf"^llama-b\d+-bin-ubuntu-cuda-(\d+)\.(\d+)-{ARCH}\.tar\.gz$")
@@ -123,7 +127,7 @@ def cuda(rels: list[dict], driver: tuple[int, ...]) -> None:
                 raise RuntimeError("the CUDA build could not see the GPU:\n" + out)
             print("  [OK] GPU-accelerated llama.cpp installed")
         except Exception as exc:
-            print(f"  [WARN] GPU llama.cpp build not installed: {exc}\n         The CPU build is used instead.")
+            print(f"  [WARN] GPU llama.cpp build not installed: {exc}\n         Importance-matrix exports (iq4_xs) will stop until it is installed, or until you tick 'Allow the CPU' on the Updates tab.")
             shutil.rmtree(dest, ignore_errors=True)
         return
 

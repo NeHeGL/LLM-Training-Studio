@@ -841,19 +841,33 @@ def _generate_imatrix(f16_gguf_path):
 
     Uses the GPU-accelerated build (tools/llama-cuda) when it is installed and falls back to the CPU
     build if that fails. Returns the path to the generated imatrix file, or None if llama-imatrix
-    isn't installed or generation failed for any reason (caller should fall back to quantizing
-    without one rather than fail the whole export).
+    is not installed or generation failed (the caller then fails the export rather than
+    quantizing without one).
     """
     import subprocess
     exes = [e for e in dict.fromkeys([_find_llama_tool("llama-imatrix", prefer_cuda=True),
                                       _find_llama_tool("llama-imatrix")]) if e]
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import llama_tools
+    if shutil_which("nvidia-smi") and not llama_tools.cpu_allowed():
+        # an NVIDIA PC does not drop to the CPU without being told to: this step is many times slower there
+        exes = [e for e in exes if os.path.basename(os.path.dirname(e)) == "llama-cuda"]
+        if not exes:   # their download may have failed when the studio was installed: try once more
+            print("[export] llama.cpp's GPU tools are missing - installing them (about 600 MB)...", flush=True)
+            _run_llama_installer()
+            found = _find_llama_tool("llama-imatrix", prefer_cuda=True)
+            exes = [found] if found and os.path.basename(os.path.dirname(found)) == "llama-cuda" else []
+        if not exes:
+            print("[export] ✗ llama.cpp's GPU tools could not be installed (the lines above say why). Restore the tested version on the Updates tab, "
+                  "or tick 'Allow the CPU' there.", flush=True)
+            return None
     if not exes:
-        print("[export] ℹ llama-imatrix not found — quantizing without an importance matrix.", flush=True)
+        print("[export] ℹ llama-imatrix not found, so there is no importance matrix.", flush=True)
         return None
 
     calib_txt = os.path.join(os.path.dirname(f16_gguf_path), "_tmp_imatrix_calib.txt")
     if not _build_calibration_text(calib_txt):
-        print("[export] ℹ No training dataset found for calibration — quantizing without an importance matrix.", flush=True)
+        print("[export] ℹ No training dataset found for calibration, so there is no importance matrix.", flush=True)
         return None
 
     imatrix_out = os.path.join(os.path.dirname(f16_gguf_path), "_tmp_imatrix.gguf")
@@ -886,7 +900,7 @@ def _generate_imatrix(f16_gguf_path):
                 return imatrix_out
             more = i + 1 < len(exes)
             print(f"[export] ⚠ llama-imatrix failed (exit {ret})"
-                  + (" — retrying with the CPU build." if more else " — quantizing without an importance matrix."), flush=True)
+                  + (" — retrying with the CPU build." if more else ", so there is no importance matrix."), flush=True)
     finally:
         try:
             os.remove(calib_txt)
@@ -895,11 +909,100 @@ def _generate_imatrix(f16_gguf_path):
     return None
 
 
+def shutil_which(name):
+    import shutil
+    return shutil.which(name)
+
+
 def _ensure_converter_patch(script_path):
     """Re-apply our small additive fix to a (re)downloaded convert_hf_to_gguf.py."""
     from converter_patch import ensure_patch
     if ensure_patch(script_path):
         print("[export] Applied config-loader patch to convert_hf_to_gguf.py")
+
+
+def _supply_libgomp(tool):
+    """Linux: llama.cpp's tools need libgomp. PyTorch brings one, so put it beside them when it is not there."""
+    if sys.platform != "linux" or not tool:
+        return
+    folder = os.path.dirname(os.path.abspath(tool))
+    if os.path.exists(os.path.join(folder, "libgomp.so.1")) or not folder.startswith(os.path.join(ROOT, "tools")):
+        return
+    import importlib.util
+    import shutil
+    torch = importlib.util.find_spec("torch")
+    lib = os.path.join(os.path.dirname(torch.origin), "lib", "libgomp.so.1") if torch else ""
+    if os.path.exists(lib):
+        shutil.copy2(lib, folder)
+
+
+def _starts(tool):
+    """True when a llama.cpp tool can run at all (it is not missing a system library)."""
+    try:
+        r = subprocess_run([tool, "--help"])
+    except OSError:
+        return False
+    missing = "error while loading shared libraries" in (r.stderr or "") or "Library not loaded" in (r.stderr or "")
+    return not missing and r.returncode & 0xFFFFFFFF not in (0xC0000135, 127)
+
+
+def subprocess_run(cmd):
+    import subprocess
+    return subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+
+
+def _run_llama_installer():
+    """Fetches whatever llama.cpp tools are missing, the same way the studio's installer does."""
+    import subprocess
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import llama_tools
+    try:
+        llama_tools._run_installer(llama_tools.installed() or llama_tools.tested())
+    except (RuntimeError, OSError) as e:
+        print(f"[export] ⚠ {e}", flush=True)
+
+
+def _ready_quantizer():
+    """llama-quantize, installed or repaired if need be. None when it cannot be made to run."""
+    for attempt in (1, 2):
+        exe = _find_llama_tool("llama-quantize")
+        _supply_libgomp(exe)
+        if exe and _starts(exe):
+            return exe
+        if attempt == 1:
+            print("[export] llama-quantize is missing or cannot start - installing it...", flush=True)
+            _run_llama_installer()
+    return None
+
+
+# general.file_type in a GGUF header, for the formats that can be asked for by name
+_FILE_TYPE = {"f16": 1, "q4_0": 2, "q8_0": 7, "q4_k_m": 15, "q5_k_m": 17, "q6_k": 18, "iq4_xs": 30, "bf16": 32}
+
+
+def _format_is(path, quantization):
+    """Reads the finished file: it must really be in the format that was asked for."""
+    want = _FILE_TYPE.get(quantization)
+    if want is None:
+        return True
+    try:
+        import gguf
+        field = gguf.GGUFReader(path, "r").fields["general.file_type"]
+        got = int(field.parts[field.data[0]][0])
+    except Exception as e:
+        print(f"[export] ✗ Could not check the format of {os.path.basename(path)}: {e}", flush=True)
+        return False
+    if got != want:
+        print(f"[export] ✗ {os.path.basename(path)} is not {quantization} (header file_type {got}, expected {want}).", flush=True)
+    return got == want
+
+
+def _discard(*paths):
+    for p in paths:
+        try:
+            if p and os.path.isfile(p):
+                os.remove(p)
+        except OSError:
+            pass
 
 
 def _convert_to_gguf(hf_model_dir, output_path, quantization="q8_0", use_imatrix=False):
@@ -916,46 +1019,29 @@ def _convert_to_gguf(hf_model_dir, output_path, quantization="q8_0", use_imatrix
         print("[export] ⚠ GGUF conversion skipped (gguf package unavailable).")
         return None
 
-    # ── Locate or download convert_hf_to_gguf.py ─────────────────────────────
-    # Look for a local copy first (user may have llama.cpp checked out)
-    script_name = "convert_hf_to_gguf.py"
-    local_script = os.path.join(ROOT, "tools", script_name)
-    candidate_dirs = [
-        os.path.join(ROOT, "tools"),
-        os.path.join(ROOT, "llama.cpp"),
-        os.path.expanduser("~/llama.cpp"),
-    ]
-    convert_script = None
-    for d in candidate_dirs:
-        candidate = os.path.join(d, script_name)
-        if os.path.isfile(candidate):
-            convert_script = candidate
-            break
-
-    if convert_script is None:
-        # Download directly from the llama.cpp GitHub repo
-        url = (
-            "https://raw.githubusercontent.com/ggerganov/llama.cpp/"
-            "master/convert_hf_to_gguf.py"
-        )
-        os.makedirs(os.path.join(ROOT, "tools"), exist_ok=True)
-        print(f"[export] Downloading {script_name} from llama.cpp GitHub...")
-        try:
-            urllib.request.urlretrieve(url, local_script)
-            convert_script = local_script
-            print(f"[export] Saved to: {local_script}")
-        except Exception as e:
-            print(f"[export] ⚠ Could not download {script_name}: {e}")
-            return None
+    # ── The converter: the tested one that ships in tools/, or the one fetched with an update ──
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import llama_tools
+    convert_script = str(llama_tools.converter())
+    if not os.path.isfile(convert_script):
+        print(f"[export] ⚠ {convert_script} is missing. Restore the tested version on the Updates tab.", flush=True)
+        return None
 
     _ensure_converter_patch(convert_script)
+
+    # A format that needs llama-quantize is not started without one: nothing else is made in its place.
+    quantize_exe = None
+    if quantization not in {"f32", "f16", "bf16", "q8_0", "tq1_0", "tq2_0", "auto"}:
+        quantize_exe = _ready_quantizer()
+        if not quantize_exe:
+            print(f"[export] ✗ llama-quantize does not run here, so a {quantization} file cannot be made.", flush=True)
+            return None
 
     # ── Run the conversion ────────────────────────────────────────────────────
     # convert_hf_to_gguf.py only supports: f32, f16, bf16, q8_0, tq1_0, tq2_0, auto
     # Types like q4_k_m and q4_0 require a two-step process:
     #   1. Convert to f16 GGUF with convert_hf_to_gguf.py
     #   2. Quantize to q4_k_m/q4_0 with llama-quantize (from llama.cpp release)
-    # If llama-quantize is not installed, we keep the f16 GGUF as the output.
     _SUPPORTED_DIRECT = {"f32", "f16", "bf16", "q8_0", "tq1_0", "tq2_0", "auto"}
     # Map user-facing names to convert_hf_to_gguf.py --outtype values
     _DIRECT_OUTTYPE = {
@@ -1025,6 +1111,7 @@ def _convert_to_gguf(hf_model_dir, output_path, quantization="q8_0", use_imatrix
         "logging.getLogger('gguf').setLevel(logging.WARNING); "
         "logging.getLogger('gguf.gguf_writer').setLevel(logging.WARNING); "
         "logging.getLogger('gguf.vocab').setLevel(logging.WARNING); "
+        f"sys.path.insert(0, {os.path.dirname(convert_script)!r}); "
         f"sys.argv = {[convert_script, hf_model_dir, '--outfile', convert_output, '--outtype', outtype]!r}; "
         f"runpy.run_path({convert_script!r}, run_name='__main__')"
     )
@@ -1066,74 +1153,50 @@ def _convert_to_gguf(hf_model_dir, output_path, quantization="q8_0", use_imatrix
         # ── Step 2: Quantize with llama-quantize if needed ────────────────────
         if needs_quantize:
             quant_type = _QUANTIZE_TYPE.get(quantization, quantization.upper())
-            quantize_exe = _find_llama_tool("llama-quantize")
-
-            # Generate an importance matrix first if requested/recommended —
-            # must happen before we build the quantize command line so we can
-            # append --imatrix to it.
+            # An importance matrix comes first when asked for, or when the format needs one to be any good.
             imatrix_path = None
-            if quantize_exe and (use_imatrix or quantization in _IMATRIX_RECOMMENDED):
+            if use_imatrix or quantization in _IMATRIX_RECOMMENDED:
                 imatrix_path = _generate_imatrix(convert_output)
+                if not imatrix_path:
+                    print(f"[export] ✗ No importance matrix, so this {quantization} file would be worse than asked for. "
+                          "Nothing was made.", flush=True)
+                    _discard(convert_output)
+                    return None
 
-            if quantize_exe:
-                quantize_cmd = [quantize_exe]
-                if imatrix_path:
-                    quantize_cmd += ["--imatrix", imatrix_path]
-                quantize_cmd += [convert_output, output_path, quant_type]
-                print(f"[export] Step 2: Quantizing f16 GGUF → {quantization} using llama-quantize"
-                      f"{' (with importance matrix)' if imatrix_path else ''}...", flush=True)
-                print(f"[export]   {' '.join(quantize_cmd)}", flush=True)
-                try:
-                    q_proc = subprocess.Popen(
-                        quantize_cmd,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.STDOUT,
-                        encoding="utf-8",
-                        errors="replace",
-                        bufsize=1,
-                    )
-                    for line in q_proc.stdout:
-                        sys.stdout.write(line)
-                        sys.stdout.flush()
-                    q_ret = q_proc.wait()
-                    if q_ret == 0 and os.path.isfile(output_path):
-                        # Remove the intermediate f16 temp file (and imatrix, if any)
-                        try:
-                            os.remove(convert_output)
-                        except Exception:
-                            pass
-                        if imatrix_path:
-                            try:
-                                os.remove(imatrix_path)
-                            except Exception:
-                                pass
-                        size_gb = os.path.getsize(output_path) / 1e9
-                        print(f"[export] ✅ GGUF quantization complete ({size_gb:.1f} GB): {output_path}", flush=True)
-                        return output_path
-                    else:
-                        print(f"[export] ⚠ llama-quantize failed (exit {q_ret}) — keeping f16 GGUF instead.", flush=True)
-                        # Fall through to f16 fallback below
-                except Exception as qe:
-                    print(f"[export] ⚠ llama-quantize error: {qe} — keeping f16 GGUF instead.", flush=True)
-            else:
-                print(f"[export] ℹ llama-quantize not found — keeping f16 GGUF (larger but lossless).", flush=True)
-                print(f"[export]   To get a {quantization} GGUF later, install llama.cpp and run:", flush=True)
-                print(f"[export]   llama-quantize {convert_output} {output_path} {quant_type}", flush=True)
-
-            # llama-quantize unavailable or failed: rename f16 temp → adjusted output path
-            # Update output_path to reflect the actual type (f16) so caller uses correct name
-            f16_output = output_path.replace(f"_{quantization}.gguf", "_f16.gguf")
+            quantize_cmd = [quantize_exe]
+            if imatrix_path:
+                quantize_cmd += ["--imatrix", imatrix_path]
+            quantize_cmd += [convert_output, output_path, quant_type]
+            print(f"[export] Step 2: Quantizing f16 GGUF → {quantization} using llama-quantize"
+                  f"{' (with importance matrix)' if imatrix_path else ''}...", flush=True)
+            print(f"[export]   {' '.join(quantize_cmd)}", flush=True)
+            # written under this name only by this run, so a failure never leaves a half file or removes an older export
+            part = output_path + ".part"
+            quantize_cmd[-2] = part
+            q_ret = -1
             try:
-                os.rename(convert_output, f16_output)
-                size_gb = os.path.getsize(f16_output) / 1e9
-                print(f"[export] ✅ f16 GGUF saved ({size_gb:.1f} GB): {f16_output}", flush=True)
-                return f16_output
-            except Exception as re_err:
-                # rename failed — return the temp path as-is
-                size_gb = os.path.getsize(convert_output) / 1e9
-                print(f"[export] ✅ f16 GGUF saved ({size_gb:.1f} GB): {convert_output}", flush=True)
-                return convert_output
+                q_proc = subprocess.Popen(quantize_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                          encoding="utf-8", errors="replace", bufsize=1)
+                for line in q_proc.stdout:
+                    sys.stdout.write(line)
+                    sys.stdout.flush()
+                q_ret = q_proc.wait()
+            except Exception as qe:
+                print(f"[export] ⚠ llama-quantize error: {qe}", flush=True)
+            finally:
+                _discard(convert_output, imatrix_path)
+            if q_ret != 0 or not os.path.isfile(part) or not _format_is(part, quantization):
+                print(f"[export] ✗ Quantizing to {quantization} failed (exit {q_ret}). Nothing was made.", flush=True)
+                _discard(part)
+                return None
+            os.replace(part, output_path)
+            size_gb = os.path.getsize(output_path) / 1e9
+            print(f"[export] ✅ GGUF quantization complete ({size_gb:.1f} GB): {output_path}", flush=True)
+            return output_path
         else:
+            if not _format_is(convert_output, quantization):
+                _discard(convert_output)
+                return None
             size_gb = os.path.getsize(convert_output) / 1e9
             print(f"[export] ✅ GGUF conversion complete ({size_gb:.1f} GB): {convert_output}", flush=True)
             return convert_output
@@ -2045,13 +2108,13 @@ def main():
         print(f"[export]       into memory — this is normal and expected during GGUF conversion.", flush=True)
         gguf_path = _convert_to_gguf(export_dir, gguf_out, quantization=args.gguf_type, use_imatrix=args.imatrix)
 
-        if gguf_path:
-            gguf_size_gb = os.path.getsize(gguf_path) / 1e9
-        else:
-            print("[export] ⚠ GGUF conversion failed — SafeTensors files kept.")
-            print("[export]   You can convert manually later with:")
-            print(f"[export]   python tools/convert_hf_to_gguf.py {export_dir} --outfile {gguf_out} --outtype {args.gguf_type}")
-            gguf_size_gb = 0.0
+        if not gguf_path:
+            print()
+            print(f"[export] ✗ EXPORT FAILED: no {args.gguf_type} file was made. The lines above say why.")
+            print("[export]   Your training and the merged SafeTensors are kept; nothing was registered with Ollama.")
+            _restore_sleep()
+            sys.exit(1)
+        gguf_size_gb = os.path.getsize(gguf_path) / 1e9
     else:
         print()
         print("[export] GGUF conversion skipped (--no-gguf). Ollama/LM Studio require a .gguf file.")
@@ -2133,7 +2196,6 @@ def main():
     print(f"  Export complete!")
     print(f"  {AI_NAME} model saved to : {export_dir}")
     if gguf_path:
-        # Use the actual returned path — may differ from gguf_out if we fell back to f16
         actual_gguf_filename = os.path.basename(gguf_path)
         actual_gguf_size_gb  = os.path.getsize(gguf_path) / 1e9
         print(f"  GGUF file (shareable)  : {actual_gguf_filename}  ({actual_gguf_size_gb:.1f} GB)")

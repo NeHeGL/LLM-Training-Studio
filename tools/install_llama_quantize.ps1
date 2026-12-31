@@ -24,7 +24,9 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 function Get-Releases {
     # /releases/latest no longer reliably points at a binary release (llama.cpp tags builds bNNNN and
     # marks them pre-release), so scan the most recent releases instead.
-    Invoke-RestMethod 'https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=15'
+    # One version: the tested one (llama_version.txt), or the one llama_tools.py asks for when the user updates.
+    $tag = if ($env:LLAMA_TAG) { $env:LLAMA_TAG } else { (Get-Content "$PSScriptRoot\llama_version.txt" -Raw).Trim() }
+    Invoke-RestMethod "https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/$tag"
 }
 
 function Save-And-Extract($asset, $dest) {
@@ -133,9 +135,13 @@ function Install-CudaBuild {
         Write-Host "  Adding the GPU-accelerated llama.cpp build (CUDA $tag) for $($name.Trim()) - a one-time download of roughly 600 MB..."
         $rels = Get-Releases
         $main = $null; $rt = $null
+        # llama.cpp moves its CUDA minor version (13.4, 13.5, ...): take the newest of the major one this card can run
+        $major = $tag.Split('.')[0]
         foreach ($rel in $rels) {
-            $m = $rel.assets | Where-Object { $_.name -match "^llama-.*-bin-win-cuda-$([regex]::Escape($tag))-x64\.zip$" } | Select-Object -First 1
-            $r = $rel.assets | Where-Object { $_.name -match "^cudart-llama-bin-win-cuda-$([regex]::Escape($tag))-x64\.zip$" } | Select-Object -First 1
+            $m = $rel.assets | Where-Object { $_.name -match "^llama-.*-bin-win-cuda-$major\.(\d+)-x64\.zip$" } | Sort-Object name | Select-Object -Last 1
+            if (-not $m) { continue }
+            $full = [regex]::Match($m.name, "cuda-($major\.\d+)-x64").Groups[1].Value
+            $r = $rel.assets | Where-Object { $_.name -eq "cudart-llama-bin-win-cuda-$full-x64.zip" } | Select-Object -First 1
             if ($m -and $r) { $main = $m; $rt = $r; break }
         }
         if (-not $main) { throw "no CUDA $tag build found in the recent llama.cpp releases" }
@@ -145,10 +151,11 @@ function Install-CudaBuild {
         # Prove it can actually see the GPU; otherwise throw it away and stay on the CPU build.
         $out = (& (Join-Path $CudaDir "llama-server.exe") --list-devices 2>&1) -join "`n"
         if ($out -notmatch 'CUDA') { throw "the CUDA build could not see the GPU:`n$out" }
-        Write-Host "  [OK] GPU-accelerated llama.cpp installed (CUDA $tag)"
+        Write-Host "  [OK] GPU-accelerated llama.cpp installed (CUDA $full)"
     } catch {
         Write-Host "  [WARN] GPU llama.cpp build not installed: $_"
-        Write-Host "         The CPU build is used instead - everything still works, just slower."
+        Write-Host "         Importance-matrix exports (iq4_xs) will stop until it is installed, or until you tick"
+        Write-Host "         'Allow the CPU' on the Updates tab. The CPU is many times slower for those."
         if (Test-Path $CudaDir) { Remove-Item $CudaDir -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }

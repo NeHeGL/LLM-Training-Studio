@@ -52,6 +52,10 @@ training_data/
 # Do not commit these; users run the install script to get them.
 tools/llama/
 tools/llama-cuda/
+tools/llama-convert/
+tools/*.old/
+tools/allow_cpu
+tools/previous_packages.txt*
 # Visual C++ runtime DLLs: added to the release payload by build_standalone.py, never committed
 tools/vcrt/
 
