@@ -23,7 +23,7 @@ env:
   APP_FILES: 'dist\LLM-Training-Studio.exe'
 
 jobs:
-  win-release:
+  windows-release:
     runs-on: windows-latest
     steps:
       - name: Checkout
