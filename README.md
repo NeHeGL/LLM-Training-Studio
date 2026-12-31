@@ -603,6 +603,18 @@ pip install -r requirements.txt
 
 ---
 
+## What's New
+
+### v2.0.0
+
+- **Added:** Linux support (tried on Ubuntu). The download is for Windows.
+- **Changed:** an export gives you the format you asked for, or fails and keeps your training; it never substitutes another.
+- **Changed:** on an NVIDIA PC nothing drops to the CPU unless you tick **Allow the CPU**; missing GPU tools are installed.
+- **Added:** a tested llama.cpp version, with **Update** and **Restore tested version**.
+- **Added:** **Restore previous packages** puts back the Python packages from before the last upgrade.
+- **Fixed:** an export failed when the system prompt had an apostrophe.
+- The Windows build script is now `build_windows.bat`.
+
 ## Changelog
 
 Full history: **[CHANGELOG.md](CHANGELOG.md)**

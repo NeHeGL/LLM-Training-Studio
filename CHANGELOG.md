@@ -1,5 +1,9 @@
 # Changelog
 
+### 2026-12-31 — v2.0.0: Linux support, predictable exports, llama.cpp and package restore
+
+See [What's New](README.md) in the README.
+
 ### 2026-12-08 — v1.3.2: llama.cpp tools work without the VC++ Redistributable
 
 - **The llama.cpp tools (GGUF export, quality calibration, chat tester) now run on PCs that never installed the Visual C++ Redistributable.** They need Microsoft's C++ runtime, which nothing provided before: on such PCs GGUF export failed and the GPU build was silently thrown away for the slower CPU build. The download now carries the runtime DLLs and the app keeps a copy next to the tools, including tools installed by an older version. A source checkout installs the VC++ Redistributable instead when Windows does not have it.
