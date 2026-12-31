@@ -71,7 +71,7 @@ case "$DO" in
     app) do_app ;;
     web) do_web ;;
     install) do_install ;;
-    build) build ;;
+    build) shift; build "$@" ;;
     shortcuts) do_shortcuts ;;
     *) echo "Use: sh setup.sh app | web | install | build | shortcuts"; exit 2 ;;
 esac
