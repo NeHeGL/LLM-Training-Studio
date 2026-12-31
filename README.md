@@ -2,6 +2,15 @@
 
 **Runs on Windows and Linux** (needs an NVIDIA card). The release download is for Windows; on Linux, run from the source (tried on Ubuntu).
 
+## Easy setup (from the source code)
+
+Download the source (**Code**, then **Download ZIP**) and unzip it. Then:
+
+- **Windows:** double-click `setup.bat`.
+- **Linux:** run `sh setup.sh`.
+
+A small window offers **Start app**, **Start web**, **Build single program**, **Add shortcuts** and **Install / repair**. It installs what is needed, and asks before installing Python or other tools.
+
 **Teach an AI your own stuff, on your own PC.** No cloud, no accounts, no command line needed.
 
 Write down questions and answers about anything: your game world, your products, your family trivia, a personality you want. Click four buttons. Get a private model that answers the way you taught it, and chat with it in Ollama or LM Studio.
