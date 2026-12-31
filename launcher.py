@@ -2,7 +2,7 @@
 
 The .exe carries the app's own files (payload.zip) and the `uv` tool (uv.exe), so nothing has to be installed first, not even Python:
 uv provides Python and creates the app's .venv, then the app's own install.bat picks the right PyTorch build for your GPU and downloads
-the llama.cpp tools. It is built by build_standalone.py (run build_windows.bat). Put the .exe in the folder (or on the drive) where you want the
+the llama.cpp tools. It is built by build_standalone.py (run setup.bat). Put the .exe in the folder (or on the drive) where you want the
 app, its models and downloads to live: it creates an "LLM Training Studio" folder beside itself.
 
   "LLM-Training-Studio.exe"                set up whatever is missing, then start the app

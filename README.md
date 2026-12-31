@@ -2,79 +2,22 @@
 
 **Runs on Windows and Linux** (needs an NVIDIA card). The release download is for Windows; on Linux, run from the source (tried on Ubuntu).
 
-## Easy setup (from the source code)
+## Setup (from the source code)
 
-Download the source (**Code**, then **Download ZIP**) and unzip it. Then:
-
-- **Windows:** double-click `setup.bat`.
-- **Linux:** run `sh setup.sh`.
-
-A small window offers **Start app**, **Start web**, **Build single program**, **Add shortcuts** and **Install / repair**. It installs what is needed, and asks before installing Python or other tools.
-
-**Teach an AI your own stuff, on your own PC.** No cloud, no accounts, no command line needed.
-
-Write down questions and answers about anything: your game world, your products, your family trivia, a personality you want. Click four buttons. Get a private model that answers the way you taught it, and chat with it in Ollama or LM Studio.
-
-- **Download and go.** Models download automatically the first time you train. Nothing to sign up for.
-- **Fits your GPU.** From an 8 GB card up to 96 GB, the Studio picks safe settings for you.
-- **One-file result.** Export a single `.gguf` you can share or run anywhere.
-- **See what's happening.** Live progress, a GPU monitor and a built-in chat tester.
-
-**How it works**
-
-1. **Add** your Q&A pairs (or drop in text files).
-2. **Build** the dataset.
-3. **Train** - watch it learn.
-4. **Export** the model and chat with it.
-
-<p align="center">
-  <a href="app_image.jpg">
-    <img src="app_image.jpg" alt="LLM Training Studio" width="100%">
-  </a>
-</p>
-
-**[Quick start](#quick-start)** | **[Model catalog](#base-model-catalog)** | **[Changelog](CHANGELOG.md)**
-
-**Guides:** [Writing good training data](docs/writing-good-training-data.md) | [Choosing a model and settings](docs/choosing-a-model-and-settings.md) | [Using your model in Ollama & LM Studio](docs/using-your-model.md) | [Troubleshooting](docs/troubleshooting.md)
-
-> **No Hugging Face account needed.** Every model in the catalog is openly licensed (Apache 2.0, MIT or Qwen license) and downloads on its own. Want a gated model like Llama? You can add one yourself - see [the catalog notes](#base-model-catalog).
-
-*2026 Jeff Molofee (NeHe) - NeHe Productions*
-
----
+Run `setup.bat` (Windows) or `sh setup.sh` (Linux). It prepares everything the first time, then lets you **start the app**, **start the web page** or **build an .exe**.
+Training needs an NVIDIA card to run at a usable speed. On Windows the build needs git and [uv](https://docs.astral.sh/uv/).
 
 ## Download (Windows)
 
 Download `LLM-Training-Studio-vX.Y.Z-windows-x64.zip` from the latest [Release](../../releases). It holds `LLM-Training-Studio.exe`, this README, `LICENSE` and `app_image.jpg`. Put the .exe in the folder (or on the drive) where you want the app, its models and downloads to live, and run it: it creates an `LLM Training Studio` folder beside itself, sets up Python (no separate Python install needed), runs `install.bat` the first time (PyTorch for your GPU, the packages and the llama.cpp tools, several GB), then starts the app. Later runs start the app straight away.
 
-## Linux
-
-Both Windows and Linux build files are included, but only Windows has been tested thoroughly. On Linux (tried on Ubuntu) installing, training and exporting work (tried with a small model). The release download is for Windows.
-
-Clone the repository, then:
-
-```bash
-sh start_web.sh      # installs on the first run, then opens the studio in your browser
-sh start_app.sh      # the same in a desktop window
-```
-
-It needs Python 3.10+ with venv (Debian/Ubuntu: `sudo apt install python3-venv`) and, for training at a usable speed, an NVIDIA driver. `sh build_linux.sh` builds a single-file program in `dist/` (needs [uv](https://docs.astral.sh/uv/)).
-
-On Ubuntu, Debian and Mint the Linux scripts install the system packages they need (`sudo` asks for your password).
-
-## Building from source
-
-Run **`build_windows.bat`** (double-click it, or run it from a command prompt in this folder). It needs git and [uv](https://docs.astral.sh/uv/), and builds `dist\LLM-Training-Studio.exe`.
-
-Releases are made the same way: the GitHub **Release** workflow (`.github/workflows/release.yml`, run from the Actions tab with a version such as `v1.2.3`) runs `build_windows.bat`, then publishes `LLM-Training-Studio-vX.Y.Z-windows-x64.zip` holding the program, `README.md`, `LICENSE` and `app_image.jpg`.
-
 ## Quick Start
 
 1. **Download** the source — click **Code → Download ZIP** on GitHub (or clone the repo)
 2. **Extract** the ZIP anywhere on your machine
-3. **Launch:** double-click `start_web.bat` (browser) **or** `start_app.bat` (desktop window)
+3. **Launch:** run `setup.bat` and choose **Start app** or **Start web**
 
-If `.venv` isn't set up yet, `start_web.bat`/`start_app.bat` automatically trigger `install.bat` first, which detects your CUDA version and installs all dependencies. You can also run `install.bat` directly ahead of time if you just want dependencies installed without launching the app.
+The first start installs what is needed, which detects your CUDA version and installs all dependencies. You can also run `install.bat` directly ahead of time if you just want dependencies installed without launching the app.
 
 Opens the Training Studio at **http://localhost:5001**
 
@@ -624,7 +567,6 @@ pip install -r requirements.txt
 - **Added:** a tested llama.cpp version, with **Update** and **Restore tested version**.
 - **Added:** **Restore previous packages** puts back the Python packages from before the last upgrade.
 - **Fixed:** an export failed when the system prompt had an apostrophe.
-- The Windows build script is now `build_windows.bat`.
 
 ## Changelog
 
