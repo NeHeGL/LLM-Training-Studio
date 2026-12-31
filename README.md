@@ -1,5 +1,7 @@
 # LLM Training Studio
 
+**Runs on Windows and Linux** (needs an NVIDIA card). The release download is for Windows; on Linux, run from the source (tried on Ubuntu).
+
 **Teach an AI your own stuff, on your own PC.** No cloud, no accounts, no command line needed.
 
 Write down questions and answers about anything: your game world, your products, your family trivia, a personality you want. Click four buttons. Get a private model that answers the way you taught it, and chat with it in Ollama or LM Studio.
